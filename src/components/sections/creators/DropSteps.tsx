@@ -75,9 +75,9 @@ const STEPS: Step[] = [
     body: 'Once the drop closes, we print exactly what sold, pack it up and deliver it. You get paid. Easy.',
     icon: 'lucide:package-check',
     tint: 'bg-purple text-white',
-    photo: '/assets/creators-step-delivery.jpg',
-    alt: 'A smiling delivery rider in a yellow cap and polo holding out two boxes',
-    focus: 'object-[50%_30%]',
+    photo: '/assets/creators-step-delivery-box.jpg',
+    alt: 'A smiling delivery rider in a blue cap and backpack carrying a parcel',
+    focus: 'object-[45%_30%]',
   },
 ]
 
