@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createPortal } from 'react-dom'
 import { useFormik } from 'formik'
 import * as Yup from 'yup'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion, type TargetAndTransition } from 'framer-motion'
 import { Icon } from '@iconify/react'
 import { getLenis } from '@/lib/scroll/SmoothScroll'
 import { WAITLIST_MODE, isAppUrl, waitlistSource } from '@/lib/links'
@@ -18,14 +18,42 @@ const COUNTRIES = [
 const country = (code: string) => COUNTRIES.find(c => c.code === code) ?? COUNTRIES[0]
 
 /** Who's signing up. Email is only required from businesses. */
-const USER_TYPES = [
-  { value: 'business', label: 'I run a business', icon: 'lucide:store' },
-  { value: 'artist', label: 'I’m an artist', icon: 'lucide:palette' },
-  { value: 'creator', label: 'I’m a creator', icon: 'lucide:sparkles' },
-] as const
+interface UserType {
+  value: string
+  label: string
+  icon: string
+  /** The icon's colour once picked. */
+  color: string
+  /** The icon's little move when picked. */
+  play: TargetAndTransition
+}
 
-/** Preselects the likeliest answer from the button that opened the form. */
-const TYPE_FOR_SOURCE: Record<string, string> = { print: 'business', 'apply-to-sell': 'creator' }
+const USER_TYPES: UserType[] = [
+  {
+    value: 'business',
+    label: 'I run a business',
+    icon: 'lucide:store',
+    // The shop hops, like a door swinging open.
+    color: '#FFB938',
+    play: { y: [0, -6, 0, -2, 0], scale: [1, 1.15, 1, 1.05, 1] },
+  },
+  {
+    value: 'artist',
+    label: 'I’m an artist',
+    icon: 'lucide:palette',
+    // The palette wiggles, like a brush mid-stroke.
+    color: '#FF6B9A',
+    play: { rotate: [0, -18, 14, -8, 0], scale: [1, 1.2, 1.1, 1.05, 1] },
+  },
+  {
+    value: 'creator',
+    label: 'I’m a creator',
+    icon: 'lucide:sparkles',
+    // The sparkles twirl and flare.
+    color: '#7EE8D6',
+    play: { rotate: [0, 200, 360], scale: [1, 1.35, 1] },
+  },
+]
 
 interface Values {
   userType: string
@@ -42,7 +70,12 @@ type WaitlistFormik = ReturnType<typeof useFormik<Values>>
 const schema = Yup.object({
   firstName: Yup.string().trim().min(2, 'Tell us your first name').required('Enter your first name'),
   lastName: Yup.string().trim().min(2, 'Tell us your last name').required('Enter your last name'),
-  userType: Yup.string().oneOf(USER_TYPES.map(t => t.value), 'Pick one').required('Pick the one that fits you best'),
+  userType: Yup.string()
+    .oneOf(
+      USER_TYPES.map(t => t.value),
+      'Pick one',
+    )
+    .required('Pick the one that fits you best'),
   email: Yup.string()
     .trim()
     .email('That email looks off')
@@ -50,7 +83,12 @@ const schema = Yup.object({
       is: 'business',
       then: s => s.required('We need an email for business accounts'),
     }),
-  country: Yup.string().oneOf(COUNTRIES.map(c => c.code), 'Pick your country').required('Pick your country'),
+  country: Yup.string()
+    .oneOf(
+      COUNTRIES.map(c => c.code),
+      'Pick your country',
+    )
+    .required('Pick your country'),
   // Local number length follows the country: 10 digits in NG, 9 in GH.
   phone: Yup.string()
     .required('Enter your phone number')
@@ -153,8 +191,22 @@ function WaitlistModal({ open, onClose, source }: { open: boolean; onClose: () =
   const closeRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState(false)
+  // The first name of whoever just joined; null while the form is showing.
+  const [joined, setJoined] = useState<string | null>(null)
 
   useEffect(() => setMounted(true), [])
+
+  // Every opening starts at the form again.
+  useEffect(() => {
+    if (open) setJoined(null)
+  }, [open])
+
+  // Once they're in, the dialog closes itself after a moment.
+  useEffect(() => {
+    if (joined === null) return
+    const t = window.setTimeout(onClose, 7000)
+    return () => window.clearTimeout(t)
+  }, [joined, onClose])
 
   useEffect(() => {
     if (!open) return
@@ -171,9 +223,7 @@ function WaitlistModal({ open, onClose, source }: { open: boolean; onClose: () =
       if (e.key !== 'Tab') return
 
       // Keep tabbing inside the dialog.
-      const items = panelRef.current?.querySelectorAll<HTMLElement>(
-        'button, input, select, textarea, a[href]',
-      )
+      const items = panelRef.current?.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href]')
       if (!items?.length) return
       const first = items[0]
       const last = items[items.length - 1]
@@ -231,12 +281,20 @@ function WaitlistModal({ open, onClose, source }: { open: boolean; onClose: () =
               <Icon icon="lucide:x" width={20} />
             </button>
 
-            <h2 id="wl-modal-title" className="wl-title">
-              {(COPY[source] ?? DEFAULT_COPY).title}
-            </h2>
-            <p className="wl-intro">{(COPY[source] ?? DEFAULT_COPY).intro}</p>
+            <AnimatePresence mode="wait" initial={false}>
+              {joined === null ? (
+                <motion.div key="form" exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }}>
+                  <h2 id="wl-modal-title" className="wl-title">
+                    {(COPY[source] ?? DEFAULT_COPY).title}
+                  </h2>
+                  <p className="wl-intro">{(COPY[source] ?? DEFAULT_COPY).intro}</p>
 
-            <WaitlistForm source={source} />
+                  <WaitlistForm source={source} onDone={setJoined} />
+                </motion.div>
+              ) : (
+                <Success key="done" name={joined} onClose={onClose} />
+              )}
+            </AnimatePresence>
           </motion.div>
         </motion.div>
       )}
@@ -245,10 +303,16 @@ function WaitlistModal({ open, onClose, source }: { open: boolean; onClose: () =
   )
 }
 
-export function WaitlistForm({ source = 'mobile-app' }: { source?: string }) {
+interface WaitlistFormProps {
+  source?: string
+  /** Called with the visitor's first name once they're on the list. */
+  onDone?: (firstName: string) => void
+}
+
+export function WaitlistForm({ source = 'mobile-app', onDone }: WaitlistFormProps) {
   const formik = useFormik<Values>({
     initialValues: {
-      userType: TYPE_FOR_SOURCE[source] ?? '',
+      userType: '',
       firstName: '',
       lastName: '',
       email: '',
@@ -266,6 +330,10 @@ export function WaitlistForm({ source = 'mobile-app' }: { source?: string }) {
           body: JSON.stringify({ ...values, source }),
         })
         if (!res.ok) throw new Error()
+        if (onDone) {
+          onDone(values.firstName.trim())
+          return
+        }
         setStatus('ok')
         resetForm()
       } catch {
@@ -282,45 +350,80 @@ export function WaitlistForm({ source = 'mobile-app' }: { source?: string }) {
       <div className="wl">
         <TypePicker formik={formik} />
 
-        <Field formik={formik} name="firstName" label="First name" placeholder="Adaeze" autoComplete="given-name" span={6} />
-        <Field formik={formik} name="lastName" label="Last name" placeholder="Okonkwo" autoComplete="family-name" span={6} />
+        {/* The rest of the form waits until they've said who they are. */}
+        <AnimatePresence initial={false}>
+          {formik.values.userType && (
+            <motion.div
+              key="rest"
+              className="wl wl-rest"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <Field
+                formik={formik}
+                name="firstName"
+                label="First name"
+                placeholder="Enter first name"
+                autoComplete="given-name"
+                span={6}
+              />
+              <Field
+                formik={formik}
+                name="lastName"
+                label="Last name"
+                placeholder="Enter last name"
+                autoComplete="family-name"
+                span={6}
+              />
 
-        <Field
-          formik={formik}
-          name="email"
-          label={isBusiness ? 'Email' : 'Email (optional)'}
-          type="email"
-          placeholder={isBusiness ? 'you@business.com' : 'you@example.com'}
-          autoComplete="email"
-        />
+              <Field
+                formik={formik}
+                name="email"
+                label={isBusiness ? 'Email' : 'Email (optional)'}
+                type="email"
+                placeholder="Enter email address"
+                autoComplete="email"
+              />
 
-        <Field
-          formik={formik}
-          name="phone"
-          label="Phone number"
-          placeholder={selected.digits === 9 ? '241234567' : '8012345678'}
-          autoComplete="tel"
-          prefix={`${selected.flag} ${selected.dial}`}
-        />
+              <Field
+                formik={formik}
+                name="phone"
+                label="Phone number"
+                placeholder="Enter phone number"
+                autoComplete="tel"
+                prefix={`${selected.flag} ${selected.dial}`}
+              />
 
-        <Field
-          formik={formik}
-          name="location"
-          label="City"
-          placeholder={selected.code === 'GH' ? 'Accra' : 'Lagos'}
-          autoComplete="address-level2"
-          span={6}
-        />
-        <Select formik={formik} name="country" label="Country" autoComplete="country" span={6}>
-          {COUNTRIES.map(c => (
-            <option key={c.code} value={c.code}>
-              {c.flag} {c.name}
-            </option>
-          ))}
-        </Select>
+              <Field
+                formik={formik}
+                name="location"
+                label="City"
+                placeholder="Enter city"
+                autoComplete="address-level2"
+                span={6}
+              />
+              <Select formik={formik} name="country" label="Country" autoComplete="country" span={6}>
+                {COUNTRIES.map(c => (
+                  <option key={c.code} value={c.code}>
+                    {c.flag} {c.name}
+                  </option>
+                ))}
+              </Select>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
+        {/* Always there, so the form reads as one that carries on; it wakes up
+            once a type is picked. */}
         <div className="wl-actions">
-          <button type="submit" className="btn-wl" disabled={formik.isSubmitting}>
+          <button
+            type="submit"
+            className="btn-wl"
+            disabled={!formik.values.userType || formik.isSubmitting}
+            title={formik.values.userType ? undefined : 'Pick one above to continue'}
+          >
             {formik.isSubmitting ? 'Adding you…' : 'Join waitlist →'}
           </button>
 
@@ -365,7 +468,7 @@ function TypePicker({ formik }: { formik: WaitlistFormik }) {
               }}
               className="sr-only"
             />
-            <Icon icon={t.icon} width={16} aria-hidden="true" />
+            <ChipIcon type={t} on={formik.values.userType === t.value} />
             {t.label}
           </label>
         ))}
@@ -376,6 +479,23 @@ function TypePicker({ formik }: { formik: WaitlistFormik }) {
         </p>
       )}
     </fieldset>
+  )
+}
+
+/** A chip's icon: plain until picked, then it takes its colour and plays its move. */
+function ChipIcon({ type, on }: { type: UserType; on: boolean }) {
+  const reduce = useReducedMotion()
+
+  return (
+    <motion.span
+      className="wl-chip-icon"
+      aria-hidden="true"
+      animate={on && !reduce ? type.play : { y: 0, rotate: 0, scale: 1 }}
+      transition={{ duration: 0.6, ease: 'easeOut' }}
+      style={{ color: on ? type.color : undefined }}
+    >
+      <Icon icon={type.icon} width={16} />
+    </motion.span>
   )
 }
 
@@ -420,9 +540,7 @@ function Field({ formik, name, label, placeholder, type = 'text', autoComplete, 
           maxLength={isPhone ? country(formik.values.country).digits : undefined}
           className={`wl-input${prefix ? ' has-prefix' : ''}${error ? ' wl-err' : ''}`}
           value={formik.values[name]}
-          onChange={e =>
-            formik.setFieldValue(name, isPhone ? e.target.value.replace(/\D/g, '') : e.target.value)
-          }
+          onChange={e => formik.setFieldValue(name, isPhone ? e.target.value.replace(/\D/g, '') : e.target.value)}
           onBlur={formik.handleBlur}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${id}-err` : undefined}
@@ -478,6 +596,62 @@ function Select({ formik, name, label, autoComplete, span = 12, children }: Sele
         </p>
       )}
     </div>
+  )
+}
+
+/** What replaces the form once someone's on the list. */
+function Success({ name, onClose }: { name: string; onClose: () => void }) {
+  const doneRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => doneRef.current?.focus(), [])
+
+  return (
+    <motion.div
+      className="wl-done"
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      role="status"
+    >
+      <motion.div
+        className="wl-done-badge"
+        initial={{ scale: 0, rotate: -25 }}
+        animate={{ scale: 1, rotate: 0 }}
+        transition={{
+          type: 'spring',
+          stiffness: 320,
+          damping: 14,
+          delay: 0.08,
+        }}
+        aria-hidden="true"
+      >
+        <Icon icon="lucide:chef-hat" width={38} />
+        <motion.span
+          className="wl-done-tick"
+          initial={{ scale: 0 }}
+          animate={{ scale: 1 }}
+          transition={{
+            type: 'spring',
+            stiffness: 420,
+            damping: 16,
+            delay: 0.32,
+          }}
+        >
+          <Icon icon="lucide:check" width={14} strokeWidth={3} />
+        </motion.span>
+      </motion.div>
+
+      <h2 id="wl-modal-title" className="wl-title">
+        You&apos;re in{name ? `, ${name}` : ''}!
+      </h2>
+      <p className="wl-done-body">
+        We&apos;re cooking something nice for you. You&apos;ll be the first to know the moment it&apos;s ready.
+      </p>
+
+      <button ref={doneRef} type="button" className="btn-wl wl-done-btn" onClick={onClose}>
+        Can&apos;t wait →
+      </button>
+    </motion.div>
   )
 }
 

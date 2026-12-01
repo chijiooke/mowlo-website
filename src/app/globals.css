@@ -556,6 +556,9 @@ nav {
 .wl-err { border-color: var(--pink) !important; }
 /* Who's signing up: three chips that wrap on narrow panels. */
 .wl-types { border: none; padding: 0; margin: 0; }
+/* The fields revealed after the type is picked: a nested grid, so the
+   wrapper can animate its height while the fields keep their columns. */
+.wl-rest { grid-column: span 12; overflow: hidden; padding: 2px; margin: -2px; }
 .wl-types legend { margin-bottom: 6px; }
 .wl-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .wl-chip {
@@ -566,8 +569,23 @@ nav {
 }
 .wl-chip:hover { background: var(--faint); }
 .wl-chip.is-on { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
+.wl-chip-icon { display: inline-flex; transition: color .25s; }
 .wl-chip:has(input:focus-visible) { outline: 2px solid var(--amber); outline-offset: 2px; }
 .wl-msg { font-size: 13px; }
+/* Success state: replaces the form once someone's on the list. */
+.wl-done { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 18px 4px 4px; }
+.wl-done-badge {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: 84px; height: 84px; margin-bottom: 20px; border-radius: 50%;
+  background: color-mix(in srgb, var(--amber) 14%, #FFFFFF); color: var(--amber);
+}
+.wl-done-tick {
+  position: absolute; right: -2px; bottom: 2px; display: flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 50%; background: var(--teal); color: #FFFFFF;
+  border: 3px solid #FFFFFF;
+}
+.wl-done-body { font-size: 15.5px; line-height: 1.55; color: var(--muted); max-width: 360px; margin: 10px 0 26px; }
+.wl-done-btn { min-width: 200px; }
 .wl-msg p { justify-content: center; }
 
 /* ── Final CTA ──────────────────────────────────────────────────────────── */
