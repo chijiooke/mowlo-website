@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { Client } from '@notionhq/client'
-import fetch from 'node-fetch'
 
-const notion = new Client({ auth: process.env.NOTION_TOKEN, fetch: fetch as never })
-
-const DATABASE_ID = process.env.NOTION_WAITLIST_DATABASE_ID
+/**
+ * Signups land in a Google Sheet through an Apps Script web app
+ * (scripts/waitlist-apps-script.gs). The secret stops anyone who finds the
+ * script URL from writing to the sheet directly.
+ */
+const SHEET_URL = process.env.WAITLIST_SHEET_URL
+const SHEET_SECRET = process.env.WAITLIST_SHEET_SECRET
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -14,10 +16,12 @@ const COUNTRIES: Record<string, { name: string; dial: string; digits: number }> 
   GH: { name: 'Ghana', dial: '+233', digits: 9 },
 }
 
+const USER_TYPES = ['business', 'artist', 'creator']
+
 /** POST /api/waitlist — capture a signup for the mobile app launch. */
 export async function POST(req: NextRequest) {
   try {
-    const { firstName, lastName, email, country, phone, location, source } = await req.json()
+    const { userType, firstName, lastName, email, country, phone, location, source } = await req.json()
 
     const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
     const first = str(firstName)
@@ -26,6 +30,11 @@ export async function POST(req: NextRequest) {
     const tel = str(phone)
     const city = str(location)
     const market = COUNTRIES[str(country)]
+    const type = str(userType)
+
+    if (!USER_TYPES.includes(type)) {
+      return NextResponse.json({ error: 'Tell us whether you’re a business, artist or creator' }, { status: 400 })
+    }
 
     if (first.length < 2) {
       return NextResponse.json({ error: 'A first name is required' }, { status: 400 })
@@ -33,7 +42,8 @@ export async function POST(req: NextRequest) {
     if (last.length < 2) {
       return NextResponse.json({ error: 'A last name is required' }, { status: 400 })
     }
-    if (!EMAIL.test(mail)) {
+    // Email is only mandatory for businesses; anyone else may leave it blank.
+    if ((type === 'business' || mail) && !EMAIL.test(mail)) {
       return NextResponse.json({ error: 'A valid email is required' }, { status: 400 })
     }
     if (!market) {
@@ -49,30 +59,37 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'A city is required' }, { status: 400 })
     }
 
-    const name = `${first} ${last}`
-
-    if (!DATABASE_ID) {
+    if (!SHEET_URL || !SHEET_SECRET) {
       // Not configured yet — don't fail the visitor, but make it visible in logs.
-      console.warn('[waitlist] NOTION_WAITLIST_DATABASE_ID is unset; signup not persisted')
+      console.warn('[waitlist] WAITLIST_SHEET_URL / WAITLIST_SHEET_SECRET unset; signup not persisted')
       return NextResponse.json({ success: true, persisted: false }, { status: 200 })
     }
 
-    await notion.pages.create({
-      parent: { database_id: DATABASE_ID },
-      properties: {
-        Name: { title: [{ text: { content: name } }] },
-        Email: { email: mail },
-        Phone: { phone_number: `${market.dial}${tel}` },
-        Country: { select: { name: market.name } },
-        Location: { rich_text: [{ text: { content: city } }] },
-        Source: { select: { name: typeof source === 'string' ? source : 'mobile-app' } },
-        'Submitted At': { date: { start: new Date().toISOString() } },
-      },
+    // Apps Script answers a POST with a 302 to the result; fetch follows it.
+    const res = await fetch(SHEET_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        secret: SHEET_SECRET,
+        userType: type,
+        firstName: first,
+        lastName: last,
+        email: mail.toLowerCase(),
+        phone: `${market.dial}${tel}`,
+        country: market.name,
+        city,
+        source: typeof source === 'string' ? source.slice(0, 40) : 'mobile-app',
+        page: req.headers.get('referer') ?? '',
+        userAgent: req.headers.get('user-agent') ?? '',
+      }),
+      cache: 'no-store',
     })
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null
+    if (!res.ok || !data?.ok) throw new Error(`Sheet rejected signup: ${res.status} ${data?.error ?? ''}`)
 
     return NextResponse.json({ success: true, persisted: true }, { status: 200 })
   } catch (err) {
-    console.error('[waitlist] Notion error', err)
+    console.error('[waitlist] Sheet error', err)
     return NextResponse.json({ error: 'Could not save signup' }, { status: 500 })
   }
 }

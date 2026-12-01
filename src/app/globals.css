@@ -554,6 +554,19 @@ nav {
 .btn-wl:hover { background: var(--ink3); transform: translateY(-3px); box-shadow: 0 16px 38px rgba(10, 10, 11, 0.32); }
 .btn-wl:disabled { opacity: .55; transform: none; cursor: default; }
 .wl-err { border-color: var(--pink) !important; }
+/* Who's signing up: three chips that wrap on narrow panels. */
+.wl-types { border: none; padding: 0; margin: 0; }
+.wl-types legend { margin-bottom: 6px; }
+.wl-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.wl-chip {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+  padding: 10px 16px; border-radius: 100px; border: 1px solid var(--line);
+  font-size: 14px; font-weight: 600; color: var(--text); background: #FFFFFF;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.wl-chip:hover { background: var(--faint); }
+.wl-chip.is-on { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
+.wl-chip:has(input:focus-visible) { outline: 2px solid var(--amber); outline-offset: 2px; }
 .wl-msg { font-size: 13px; }
 .wl-msg p { justify-content: center; }
 

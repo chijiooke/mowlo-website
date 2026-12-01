@@ -7,6 +7,7 @@ import * as Yup from 'yup'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Icon } from '@iconify/react'
 import { getLenis } from '@/lib/scroll/SmoothScroll'
+import { WAITLIST_MODE, isAppUrl, waitlistSource } from '@/lib/links'
 
 /** The two markets Mowlo prints and delivers in. */
 const COUNTRIES = [
@@ -16,7 +17,18 @@ const COUNTRIES = [
 
 const country = (code: string) => COUNTRIES.find(c => c.code === code) ?? COUNTRIES[0]
 
+/** Who's signing up. Email is only required from businesses. */
+const USER_TYPES = [
+  { value: 'business', label: 'I run a business', icon: 'lucide:store' },
+  { value: 'artist', label: 'I’m an artist', icon: 'lucide:palette' },
+  { value: 'creator', label: 'I’m a creator', icon: 'lucide:sparkles' },
+] as const
+
+/** Preselects the likeliest answer from the button that opened the form. */
+const TYPE_FOR_SOURCE: Record<string, string> = { print: 'business', 'apply-to-sell': 'creator' }
+
 interface Values {
+  userType: string
   firstName: string
   lastName: string
   email: string
@@ -30,7 +42,14 @@ type WaitlistFormik = ReturnType<typeof useFormik<Values>>
 const schema = Yup.object({
   firstName: Yup.string().trim().min(2, 'Tell us your first name').required('Enter your first name'),
   lastName: Yup.string().trim().min(2, 'Tell us your last name').required('Enter your last name'),
-  email: Yup.string().trim().email('That email looks off').required('Enter your email'),
+  userType: Yup.string().oneOf(USER_TYPES.map(t => t.value), 'Pick one').required('Pick the one that fits you best'),
+  email: Yup.string()
+    .trim()
+    .email('That email looks off')
+    .when('userType', {
+      is: 'business',
+      then: s => s.required('We need an email for business accounts'),
+    }),
   country: Yup.string().oneOf(COUNTRIES.map(c => c.code), 'Pick your country').required('Pick your country'),
   // Local number length follows the country: 10 digits in NG, 9 in GH.
   phone: Yup.string()
@@ -48,6 +67,36 @@ const WaitlistContext = createContext<(source?: string) => void>(() => {})
 
 export const useWaitlist = () => useContext(WaitlistContext)
 
+/** Goes to a web-app URL, or opens the waitlist while the app is pre-launch. */
+export function useOpenApp() {
+  const open = useWaitlist()
+  return useCallback(
+    (href: string) => (WAITLIST_MODE ? open(waitlistSource(href)) : window.location.assign(href)),
+    [open],
+  )
+}
+
+/** The dialog's headline and intro, by what the visitor was trying to do. */
+const COPY: Record<string, { title: string; intro: string }> = {
+  'apply-to-sell': {
+    title: 'Selling opens soon.',
+    intro: 'Join the waitlist and we’ll message you the day creator applications open. Nothing else, ever.',
+  },
+  print: {
+    title: 'Printing opens soon.',
+    intro: 'Join the waitlist and we’ll message you the day you can place your first order. Nothing else, ever.',
+  },
+  'use-mowlo': {
+    title: 'We’re almost ready.',
+    intro: 'Join the waitlist and we’ll message you the day Mowlo opens. Nothing else, ever.',
+  },
+}
+
+const DEFAULT_COPY = {
+  title: 'Be the first to know.',
+  intro: 'Join our waitlist and we’ll message you the day the app drops. Nothing else, ever.',
+}
+
 /**
  * Holds the single modal for the whole site. Every CTA is a trigger, so one
  * dialog in the tree beats a dozen copies of it.
@@ -57,6 +106,22 @@ export function WaitlistProvider({ children }: { children: React.ReactNode }) {
   const open = useCallback((from = 'site') => setSource(from), [])
   const close = useCallback(() => setSource(null), [])
   const value = useMemo(() => open, [open])
+
+  // While the app is pre-launch, any link into it (nav, footer, every "Apply
+  // to sell" and "Start printing") opens the waitlist instead. One listener
+  // here catches them all, including links added later.
+  useEffect(() => {
+    if (!WAITLIST_MODE) return
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0) return
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (!a || !isAppUrl(a.href)) return
+      e.preventDefault()
+      setSource(waitlistSource(a.href))
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [])
 
   return (
     <WaitlistContext.Provider value={value}>
@@ -167,11 +232,9 @@ function WaitlistModal({ open, onClose, source }: { open: boolean; onClose: () =
             </button>
 
             <h2 id="wl-modal-title" className="wl-title">
-              Be the first to know.
+              {(COPY[source] ?? DEFAULT_COPY).title}
             </h2>
-            <p className="wl-intro">
-              Join our waitlist and we&apos;ll message you the day the app drops. Nothing else, ever.
-            </p>
+            <p className="wl-intro">{(COPY[source] ?? DEFAULT_COPY).intro}</p>
 
             <WaitlistForm source={source} />
           </motion.div>
@@ -184,7 +247,15 @@ function WaitlistModal({ open, onClose, source }: { open: boolean; onClose: () =
 
 export function WaitlistForm({ source = 'mobile-app' }: { source?: string }) {
   const formik = useFormik<Values>({
-    initialValues: { firstName: '', lastName: '', email: '', country: 'NG', phone: '', location: '' },
+    initialValues: {
+      userType: TYPE_FOR_SOURCE[source] ?? '',
+      firstName: '',
+      lastName: '',
+      email: '',
+      country: 'NG',
+      phone: '',
+      location: '',
+    },
     validationSchema: schema,
     onSubmit: async (values, { setStatus, resetForm }) => {
       setStatus(undefined)
@@ -204,14 +275,24 @@ export function WaitlistForm({ source = 'mobile-app' }: { source?: string }) {
   })
 
   const selected = country(formik.values.country)
+  const isBusiness = formik.values.userType === 'business'
 
   return (
     <form onSubmit={formik.handleSubmit} noValidate>
       <div className="wl">
+        <TypePicker formik={formik} />
+
         <Field formik={formik} name="firstName" label="First name" placeholder="Adaeze" autoComplete="given-name" span={6} />
         <Field formik={formik} name="lastName" label="Last name" placeholder="Okonkwo" autoComplete="family-name" span={6} />
 
-        <Field formik={formik} name="email" label="Email" type="email" placeholder="you@business.com" autoComplete="email" />
+        <Field
+          formik={formik}
+          name="email"
+          label={isBusiness ? 'Email' : 'Email (optional)'}
+          type="email"
+          placeholder={isBusiness ? 'you@business.com' : 'you@example.com'}
+          autoComplete="email"
+        />
 
         <Field
           formik={formik}
@@ -260,6 +341,41 @@ export function WaitlistForm({ source = 'mobile-app' }: { source?: string }) {
         </div>
       </div>
     </form>
+  )
+}
+
+/** "Which sounds like you?" as three tappable chips — a radio group underneath. */
+function TypePicker({ formik }: { formik: WaitlistFormik }) {
+  const error = formik.touched.userType && formik.errors.userType ? formik.errors.userType : undefined
+
+  return (
+    <fieldset className="wl-row col-12 wl-types" aria-describedby={error ? 'waitlist-userType-err' : undefined}>
+      <legend className="wl-label">Which sounds like you?</legend>
+      <div className="wl-chips">
+        {USER_TYPES.map(t => (
+          <label key={t.value} className={`wl-chip${formik.values.userType === t.value ? ' is-on' : ''}`}>
+            <input
+              type="radio"
+              name="userType"
+              value={t.value}
+              checked={formik.values.userType === t.value}
+              onChange={() => {
+                formik.setFieldValue('userType', t.value)
+                formik.setFieldTouched('userType', true, false)
+              }}
+              className="sr-only"
+            />
+            <Icon icon={t.icon} width={16} aria-hidden="true" />
+            {t.label}
+          </label>
+        ))}
+      </div>
+      {error && (
+        <p id="waitlist-userType-err" className="wl-field-err">
+          {error}
+        </p>
+      )}
+    </fieldset>
   )
 }
 

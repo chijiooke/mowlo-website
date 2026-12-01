@@ -11,3 +11,19 @@ export const APPLY_URL = `${APP_URL}/apply`
 
 /** Where a business starts a print order. */
 export const PRINT_URL = `${APP_URL}/print`
+
+/**
+ * Before launch, every link into the web app opens the waitlist instead. Set
+ * NEXT_PUBLIC_WAITLIST_MODE=off (and redeploy) to send people to the app again.
+ */
+export const WAITLIST_MODE = process.env.NEXT_PUBLIC_WAITLIST_MODE !== 'off'
+
+/** True for any URL that points into the web app. */
+export const isAppUrl = (href: string) => href === APP_URL || href.startsWith(`${APP_URL}/`)
+
+/** Tags a waitlist signup with what the visitor was trying to do. */
+export function waitlistSource(href: string): string {
+  if (href.startsWith(APPLY_URL)) return 'apply-to-sell'
+  if (href.startsWith(PRINT_URL)) return 'print'
+  return 'use-mowlo'
+}

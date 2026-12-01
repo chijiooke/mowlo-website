@@ -11,6 +11,7 @@ import { ProductCard } from './ProductCard'
 import { ProductDeck } from './ProductDeck'
 import { PRODUCTS, type Product } from './products'
 import { PRINT_URL } from '@/lib/links'
+import { useOpenApp } from './WaitlistForm'
 
 /** Widest gap between neighbouring cards, as a share of one card's width. */
 const MAX_SPREAD = 62
@@ -76,8 +77,9 @@ export function ProductsSection({
   // A six-card fan has nowhere to open on a phone, so the phone gets a deck
   // instead — a different component, not the same one in a different pose.
   const isPhone = useMediaQuery('(max-width: 640px)')
-  // The print line's cards go to ordering in the web app.
-  const open = onOpen ?? (() => window.location.assign(PRINT_URL))
+  // The print line's cards go to ordering in the web app (the waitlist, pre-launch).
+  const openApp = useOpenApp()
+  const open = onOpen ?? (() => openApp(PRINT_URL))
 
   return (
     <section id={id} className="section deck-stage">
